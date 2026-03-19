@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Player</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #fff;
+    }
+
+    #title {
+      width: 100%;
+      padding: 10px 16px;
+      font-size: 14px;
+      color: #ccc;
+      text-align: center;
+      background: #111;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ── Standard video player (for Terabox/direct URLs) ── */
+    #direct-player {
+      width: 100%;
+      max-height: 80vh;
+      background: #000;
+      display: none;
+    }
+
+    /* ── Webtor player container (for magnet/torrent) ── */
+    #webtor-player {
+      width: 100%;
+      min-height: 60vh;
+      display: none;
+    }
+
+    #download-btn {
+      display: none;
+      margin: 12px auto;
+      padding: 12px 24px;
+      background: #2b5fec;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      cursor: pointer;
+      text-decoration: none;
+      text-align: center;
+    }
+
+    #loading {
+      margin-top: 40px;
+      font-size: 15px;
+      color: #aaa;
+      text-align: center;
+      padding: 0 16px;
+    }
+
+    #error {
+      display: none;
+      text-align: center;
+      padding: 32px 16px;
+      color: #ff4444;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    #error a {
+      color: #5b9bd5;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="title">Loading...</div>
+
+  <!-- Standard HTML5 player — used for Terabox / direct video URLs -->
+  <video
+    id="direct-player"
+    controls
+    autoplay
+    playsinline
+    preload="metadata"
+  ></video>
+
+  <!-- Webtor player — used for magnet links / torrents -->
+  <div id="webtor-player" class="webtor"></div>
+
+  <!-- Download button shown for torrent files -->
+  <a id="download-btn">📥 Download File</a>
+
+  <div id="loading">⏳ Loading player...</div>
+  <div id="error"></div>
+
+  <!-- Telegram Mini App SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Webtor Embed SDK — only loaded when needed -->
+  <script>
+    const tg       = window.Telegram.WebApp;
+    tg.expand();
+    tg.setHeaderColor('#000000');
+    tg.setBackgroundColor('#000000');
+
+    const params  = new URLSearchParams(window.location.search);
+    const magnet  = params.get('magnet');   // for torrent/magnet
+    const url     = params.get('url');      // for direct video (Terabox etc)
+    const name    = params.get('name') || 'Video';
+
+    const titleEl    = document.getElementById('title');
+    const loadingEl  = document.getElementById('loading');
+    const errorEl    = document.getElementById('error');
+    const directEl   = document.getElementById('direct-player');
+    const webtorEl   = document.getElementById('webtor-player');
+    const downloadEl = document.getElementById('download-btn');
+
+    titleEl.textContent = decodeURIComponent(name);
+
+    if (magnet) {
+      // ── MAGNET / TORRENT MODE — use Webtor embed ──
+      const decodedMagnet = decodeURIComponent(magnet);
+
+      loadingEl.textContent = '⏳ Connecting to Webtor... Please wait.';
+      webtorEl.style.display  = 'block';
+      downloadEl.style.display = 'block';
+
+      // Set download link — webtor direct download
+      const infohashMatch = decodedMagnet.match(/urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})/i);
+      if (infohashMatch) {
+        const hash = infohashMatch[1].toLowerCase();
+        downloadEl.href = `https://webtor.io/?magnet=${encodeURIComponent(decodedMagnet)}`;
+        downloadEl.target = '_blank';
+      }
+
+      // Load Webtor embed SDK and init player
+      window.webtor = window.webtor || [];
+      window.webtor.push({
+        id:     'webtor-player',
+        magnet: decodedMagnet,
+        lang:   'en',
+        on: function(e) {
+          if (e.name === window.webtor.TORRENT_FETCHED) {
+            loadingEl.style.display = 'none';
+          }
+          if (e.name === window.webtor.TORRENT_ERROR) {
+            showError(
+              '❌ Could not load this torrent.<br><br>' +
+              'It may have no seeders or Webtor is busy.<br><br>' +
+              `<a href="https://webtor.io/?magnet=${encodeURIComponent(decodedMagnet)}" target="_blank">Try on Webtor.io directly ↗</a>`
+            );
+          }
+        },
+      });
+
+      // Dynamically load Webtor SDK script
+      const script    = document.createElement('script');
+      script.src      = 'https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js/dist/index.min.js';
+      script.charset  = 'utf-8';
+      script.async    = true;
+      script.onload   = () => {
+        loadingEl.textContent = '⏳ Fetching torrent metadata...';
+      };
+      document.body.appendChild(script);
+
+    } else if (url) {
+      // ── DIRECT URL MODE — standard HTML5 player (Terabox etc) ──
+      const decodedUrl = decodeURIComponent(url);
+
+      loadingEl.style.display = 'none';
+      directEl.style.display  = 'block';
+      directEl.src            = decodedUrl;
+
+      directEl.onerror = () => {
+        showError(
+          '❌ Could not play this video directly.<br><br>' +
+          'The link may have expired.<br><br>' +
+          `<a href="${decodedUrl}" target="_blank">Try opening directly ↗</a>`
+        );
+      };
+
+    } else {
+      showError('❌ No video source provided.');
+    }
+
+    function showError(msg) {
+      loadingEl.style.display  = 'none';
+      directEl.style.display   = 'none';
+      webtorEl.style.display   = 'none';
+      downloadEl.style.display = 'none';
+      errorEl.innerHTML        = msg;
+      errorEl.style.display    = 'block';
+    }
+  </script>
+
+</body>
+</html>
